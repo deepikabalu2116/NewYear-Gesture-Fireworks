@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>New Year 2027 Gesture Fireworks</title>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@800&family=Great+Vibes&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#000;color:#fff;font-family:system-ui,sans-serif;text-align:center}
+canvas{width:100vw;height:100vh;object-fit:contain;display:block}
+#welcome{position:fixed;inset:0;overflow:auto;background:#05060ff2;padding:6vh 16px}
+h1{font:400 clamp(40px,8vw,80px) 'Great Vibes',cursive;color:#ffd36b;margin:0}
+p{line-height:2}
+input,button{font-size:18px;padding:12px 18px;margin:6px;border-radius:30px;border:1px solid #ffc34d;background:#111;color:#fff}
+#start{background:#ffc34d;color:#000;font-weight:700}
+#bar{position:fixed;top:10px;right:10px;opacity:.75}
+</style></head><body>
+<canvas id="c" width="1280" height="720"></canvas>
+<div id="bar" hidden><button id="rec">● Record</button><button id="full">Full screen</button></div>
+<div id="welcome">
+<h1>Happy New Year 2027</h1>
+<p>✋ One palm: fireworks<br>✌️ Peace: change colour<br>👍 Thumbs up: photo<br>🙌 Both palms: 10-second countdown</p>
+<input id="name" placeholder="Your name" maxlength="24"><button id="start">Start celebration</button>
+<p id="msg">Your camera video stays on your device.</p>
+</div>
+<video id="v" playsinline muted hidden></video>
+<script type="module">
+const $=id=>document.getElementById(id), cv=$("c"), g=cv.getContext("2d"), video=$("v");
+const W=1280,H=720,R=Math.random;
+const make=()=>{const c=document.createElement("canvas");c.width=W;c.height=H;return c};
+const trails=make(), t=trails.getContext("2d"), city=make();
+const HUES=[42,320,210,120];
+let rockets=[],sparks=[],theme=0,hands,name="",audio,out,noise,recorder;
+let last=0,count=0,show=0,photoAt=0,photoDone=-9,held={},used={},lastTime=-1,result={landmarks:[]};
+
+// skyline and water
+{const c=city.getContext("2d");
+ for(let x=0;x<W;){const w=25+R()*55,h=30+R()*110;c.fillStyle="#0a0d18";c.fillRect(x,600-h,w,h);
+  for(let a=x+5;a<x+w-5;a+=9)for(let b=605-h;b<595;b+=11)if(R()<.22){c.fillStyle=R()<.8?"#ffc766":"#9fd4ff";c.fillRect(a,b,3,4)}
+  x+=w+2}
+ c.fillStyle="#03060d";c.fillRect(0,600,W,120);
+ for(let i=0;i<260;i++){c.fillStyle=`hsla(${35+R()*20},90%,65%,${R()*.5})`;c.fillRect(R()*W,602+R()*110,2+R()*14,1)}}
+
+// sounds, made by the browser (no files needed)
+function sound(type,f1,f2,len,vol,delay=0){
+ const s=audio.createBufferSource(),f=audio.createBiquadFilter(),a=audio.createGain(),n=audio.currentTime+delay;
+ s.buffer=noise;f.type=type;f.frequency.setValueAtTime(f1,n);f.frequency.exponentialRampToValueAtTime(f2,n+len);
+ a.gain.setValueAtTime(vol,n);a.gain.exponentialRampToValueAtTime(.001,n+len);
+ s.connect(f).connect(a);a.connect(audio.destination);a.connect(out);s.start(n,R());s.stop(n+len)}
+
+function launch(x){const top=H*(.12+R()*.3);
+ rockets.push({x,y:600,vy:-Math.sqrt(.6*(600-top))});sound("bandpass",500,2500,.7,.15)}
+
+function explode(x,y){const size=8+R()*6,hue=HUES[theme];
+ for(let i=0;i<150;i++){const a=R()*6.283,d=R()*2-1,s=size*Math.sqrt(1-d*d),life=60+R()*50;
+  sparks.push({x,y,vx:s*Math.cos(a),vy:s*Math.sin(a)-1,life,max:life,hue:hue+R()*14-7})}
+ sound("lowpass",900,60,1.4,1);
+ for(let i=0;i<14;i++)sound("highpass",3000,6000,.04,.25,.6+R())}
+
+function line(x1,y1,x2,y2,colour,w){t.strokeStyle=colour;t.lineWidth=w;t.beginPath();t.moveTo(x1,y1);t.lineTo(x2,y2);t.stroke()}
+
+function fireworks(){
+ t.globalCompositeOperation="destination-out";t.fillStyle="rgba(0,0,0,.13)";t.fillRect(0,0,W,H);
+ t.globalCompositeOperation="lighter";
+ rockets=rockets.filter(r=>{const y=r.y;r.y+=r.vy;r.vy+=.3;line(r.x,y,r.x+R()*2-1,r.y,"#ffe2a8",3);
+  if(r.vy<-2)return true;explode(r.x,r.y);return false});
+ for(const s of sparks){const x=s.x,y=s.y;s.vx*=.965;s.vy=s.vy*.965+.13;s.x+=s.vx;s.y+=s.vy;s.life--;
+  const age=1-s.life/s.max;
+  line(x,y,s.x,s.y,`hsla(${s.hue},100%,${age<.12?92:65-age*20}%,${1-age*.7})`,age<.5?2:1);
+  if(age>.55&&R()<.02){t.fillStyle="#fff";t.fillRect(s.x+R()*8-4,s.y+R()*8-4,2,2)}}
+ sparks=sparks.filter(s=>s.life>0).slice(-2400)}
+
+function text(str,size,y,alpha=1,fancy=false){
+ if(alpha<=.01)return;g.save();g.globalAlpha=Math.min(alpha,1);g.textAlign="center";g.textBaseline="middle";
+ g.font=fancy?`${size}px 'Great Vibes',cursive`:`800 ${size}px Cinzel,serif`;
+ const gold=g.createLinearGradient(0,y-size/2,0,y+size/2);
+ gold.addColorStop(0,"#fff6d5");gold.addColorStop(.5,"#ffcf5a");gold.addColorStop(1,"#e59a1f");
+ g.fillStyle=gold;g.shadowColor="#000";g.shadowBlur=18;g.fillText(str,W/2,y,W*.95);g.restore()}
+const smooth=v=>{v=Math.max(0,Math.min(1,v));return v*v*(3-2*v)};
+const greet=()=>name?`Happy New Year from ${name}`:"Happy New Year";
+
+function mirror(x,y,w,h){g.save();g.translate(x+w,y);g.scale(-1,1);g.drawImage(video,0,0,w,h);g.restore()}
+
+function save(blob,file){const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=file;a.click()}
+
+function hold(key,seen,now,sec){if(!seen){delete held[key];used[key]=false;return false}
+ held[key]??=now;return now-held[key]>=sec}
+
+function gestures(now){
+ const vw=video.videoWidth,vh=video.videoHeight;
+ const list=result.landmarks.map(h=>h.map(p=>[(1-p.x)*vw,p.y*vh]));
+ const d=(p,a,b)=>Math.hypot(p[a][0]-p[b][0],p[a][1]-p[b][1]);
+ const reach=(p,i)=>d(p,0,i)/d(p,0,i-2), up=(p,i)=>reach(p,i)>1.15, down=(p,i)=>reach(p,i)<1.05;
+ const palms=list.filter(p=>[8,12,16,20].every(i=>up(p,i)));
+ const both=hold("both",palms.length>1,now,.4), one=hold("one",palms.length==1,now,.25);
+ const peace=hold("peace",list.some(p=>up(p,8)&&up(p,12)&&down(p,16)&&down(p,20)),now,.25);
+ const thumb=hold("thumb",list.some(p=>[8,12,16,20].every(i=>down(p,i))&&p[4][1]<p[3][1]&&p[3][1]<p[2][1]&&p[4][1]<p[5][1]-.3*d(p,0,9)),now,.4);
+ if(count)return;
+ if(both&&!used.both&&!show&&!photoAt){used.both=true;count=now}
+ if(one&&now-last>.9){const x=palms[0][9][0]/vw*W;launch(x);launch(x<W/2?x+320:x-320);last=now}
+ if(peace&&!used.peace){used.peace=true;theme=(theme+1)%4}
+ if(thumb&&!used.thumb&&!photoAt&&now-photoDone>4){used.thumb=true;photoAt=now+3}}
+
+function frame(){
+ const now=performance.now()/1000;
+ if(video.currentTime!==lastTime){lastTime=video.currentTime;result=hands.detectForVideo(video,performance.now())}
+ gestures(now);
+ if(count&&now-count>=10){count=0;show=now}
+ if(show){if(now-show>13)show=0;else if(now-show>3&&now-last>.6){launch(100+R()*1080);launch(100+R()*1080);last=now}}
+ fireworks();
+ g.fillStyle="#000";g.fillRect(0,0,W,H);g.drawImage(city,0,0);
+ g.globalCompositeOperation="lighter";g.drawImage(trails,0,0);
+ g.save();g.globalAlpha=.22;g.translate(0,960);g.scale(1,-.6);g.drawImage(trails,0,0,W,600,0,0,W,600);g.restore();
+ g.globalCompositeOperation="source-over";
+
+ if(photoAt&&now>=photoAt){ // photo: you, the fireworks and your greeting
+  const keep=g.getImageData(0,0,W,H),ph=W*video.videoHeight/video.videoWidth;
+  mirror(0,(H-ph)/2,W,ph);g.globalCompositeOperation="lighter";g.drawImage(trails,0,0);g.globalCompositeOperation="source-over";
+  text(greet(),90,570,1,true);text("2027",70,660);
+  cv.toBlob(b=>save(b,"new-year-2027.png"));
+  g.putImageData(keep,0,0);photoAt=0;photoDone=now}
+
+ if(count){const e=now-count,p=e%1;text(String(10-Math.floor(e)),300-60*smooth(p),H/2,smooth(p/.15)*(1-smooth((p-.65)/.35)))}
+ if(show){const e=now-show,ch=smooth((e-1.2)/3.5),end=1-smooth((e-11.5)/1.5);
+  text("2026",210,390-90*ch,smooth(e/.8)*(1-smooth(ch*1.6)));
+  text("2027",210,450-60*ch,smooth((ch-.3)/.7)*end);
+  text(greet(),100,200,smooth((e-4.5)/1.5)*end,true)}
+ if(photoAt)text(String(Math.ceil(photoAt-now)),90,80);
+ if(now-photoDone<3&&!show&&!count)text(greet(),90,280,1,true);
+
+ const ph=320*video.videoHeight/video.videoWidth,x=936,y=H-ph-20;
+ mirror(x,y,320,ph);g.strokeStyle="#ffc34d";g.lineWidth=3;g.strokeRect(x,y,320,ph);
+ requestAnimationFrame(frame)}
+
+$("start").onclick=async()=>{
+ name=$("name").value.trim();$("start").disabled=true;$("msg").textContent="Loading, please allow the camera...";
+ try{
+  audio=new AudioContext();out=audio.createMediaStreamDestination();
+  noise=audio.createBuffer(1,audio.sampleRate*3,audio.sampleRate);
+  noise.getChannelData(0).forEach((_,i,a)=>a[i]=R()*2-1);
+  video.srcObject=await navigator.mediaDevices.getUserMedia({video:{width:1280,height:720}});await video.play();
+  const base="https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+  const {FilesetResolver,HandLandmarker}=await import(base+"/vision_bundle.mjs");
+  hands=await HandLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(base+"/wasm"),
+   {baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"},runningMode:"VIDEO",numHands:2});
+  $("welcome").hidden=true;$("bar").hidden=false;frame();
+ }catch(e){$("msg").textContent="Could not start: "+e.message;$("start").disabled=false}
+};
+
+function record(){
+ if(recorder?.state=="recording"){recorder.stop();return}
+ const stream=new MediaStream([...cv.captureStream(30).getTracks(),...out.stream.getTracks()]);
+ const type=MediaRecorder.isTypeSupported("video/mp4")?"video/mp4":"video/webm",parts=[];
+ recorder=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:8e6});
+ recorder.ondataavailable=e=>parts.push(e.data);
+ recorder.onstop=()=>{save(new Blob(parts,{type}),"new-year-2027."+type.split("/")[1]);$("rec").textContent="● Record"};
+ recorder.start();$("rec").textContent="■ Stop and save"}
+const full=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
+$("rec").onclick=record;$("full").onclick=full;
+addEventListener("keydown",e=>{if($("bar").hidden)return;const k=e.key.toLowerCase(),n=performance.now()/1000;
+ if(k=="f")full();if(k=="r")record();if(k=="c"&&!show)count=n;if(k=="p")photoAt=n+3});
+</script></body></html>
